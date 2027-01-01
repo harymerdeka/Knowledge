@@ -406,6 +406,9 @@ dialog.book{width:min(750px,calc(100vw - 30px));max-height:93vh;max-height:93dvh
 .selhint,.detailbody .selhint{display:flex;align-items:center;gap:7px;margin:0 0 12px;font-size:13px;color:var(--muted)}
 .selcard{position:absolute;left:14px;right:14px;bottom:14px;z-index:5;max-height:42%;overflow:auto;overscroll-behavior:contain;padding:12px 16px 14px;border-radius:14px;background:#103f40;color:#fffdf5;box-shadow:0 12px 40px #0921205c}
 .selcard.ontop{top:70px;bottom:auto}
+.saybar{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px;position:sticky;bottom:-2px}
+.saybar .saybtn{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:8px 14px;border-radius:11px;border:1px solid #f7dca466;background:#1a5557;color:#fff6df;font-size:13.5px;font-weight:600;text-decoration:none}
+.saybar .saybtn:hover,.saybar .saybtn.on{background:#f7dca4;color:#103f40}
 .seltop{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;color:#f7dca4}
 .seltop b{display:inline-flex;align-items:center;gap:7px}.seltop button{color:inherit;background:none;border:0;min-width:40px;min-height:40px}
 .selcard p{margin:4px 0 0;font:400 16.5px/1.6 var(--serif);color:inherit}.selcard p+p{margin-top:9px}
@@ -606,6 +609,7 @@ const paths={
  download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
  x:'<path d="m6 6 12 12M18 6 6 18"/>',check:'<path d="m4 12 5 5L20 6"/>',
  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/>',
+ sound:'<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5ZM15.5 9a4.2 4.2 0 0 1 0 6m2.6-8.7a8 8 0 0 1 0 11.4"/>',stop:'<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>',
  trans:'<path d="M2 5h12M8 2v3m3.5 0C10.6 10 8 14 3 16M5 8c1.1 2.6 3.1 4.7 5.3 6M12 21l4.8-12h.6L22 21m-8.2-4h6.4"/>',
  id:'<path d="M3 20V4m0 1c5-4 11 4 18 0v10c-7 4-13-4-18 0M3 10c5-4 11 4 18 0"/>',
  gl:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3Q4 12 12 21Q20 12 12 3Z"/>',
@@ -814,7 +818,7 @@ function render(full=true){
  filters();overview();list()
 }
 function openBox(type,id){
- const pop=$('pop'),was=pop.open;
+ const pop=$('pop'),was=pop.open;dropCard();
  if(type==='book'&&window.history&&window.location?.hash!=='#buku-'+id){
    try{window.history.replaceState(null,'','#buku-'+id)}catch{}
  }
@@ -868,7 +872,7 @@ function detail(b){
  <div class="readintro"><strong>${b.scope?T('Gambaran isi','Book overview'):T('Ringkasan','Summary')}</strong> · ${E(L(b.tag))}${sections(b).some(x=>x[0][0]==='!')?'<span class="spoiltag">'+T('Memuat spoiler','Spoilers')+'</span>':''}</div>
  ${b.scope?`<p class="scope">${E(scopeText(b))}</p>`:''}
  ${enOnly?`<p lang="en">${E(L(b.s))}</p><p class="scope" lang="en">The in-depth summary below is in Indonesian.</p>`:''}
- ${S.lang&&b.essay&&b.essayEn?'<p class="selhint" lang="id">'+I('trans',15)+' Blok kalimat untuk melihat terjemahan Indonesianya.</p>':''}
+ ${S.lang&&b.essay&&b.essayEn?'<p class="selhint" lang="id">'+I('trans',15)+' Blok kata atau kalimat untuk melihat terjemahan dan mendengar pengucapannya.</p>':''}
  <div class="reading" lang="${enOnly?'id':T('id','en')}" style="--reading-size:${18+S.font*2}px">${renderSections(b)}</div>
  ${b.why?`<div class="reason"><h3>${b.set==='must'?T('Kenapa dibaca?','Why read it?'):T('Pertanyaan praktis','A practical question')}</h3><p>${E(L(b.why))}</p></div>`:''}
  <nav class="readingend" aria-label="${T('Selesai membaca','End of summary')}">${btn('read:'+b.id,I('check',16)+(read?T('Selesai dibaca','Finished'):T('Tandai selesai','Mark finished')),'btn '+(read?'outline':'green'),'aria-pressed="'+read+'"')}${btn('up',T('Ke awal','Back to top')+' ↑','resetcat')}</nav>
@@ -942,7 +946,7 @@ function focusOn(trigger){
  target?.focus({preventScroll:true})
 }
 function closeBox(){
- const m=S.modal;S.modal=null;$('pop').close();document.body.classList.remove('modalopen');
+ if(canSpeak())hush();const m=S.modal;S.modal=null;$('pop').close();document.body.classList.remove('modalopen');
  if(/^#(?:list-b-|buku-)\d+$/.test(window.location?.hash||'')){try{window.history.replaceState(null,'',window.location.href.split('#')[0])}catch{}}
  if(m?.type==='book'){
    let node=Array.from(document.querySelectorAll('[data-do="detail:'+m.id+'"]')).find(x=>x.closest('#results'))||document.querySelector('#overview .spotactions button');
@@ -990,7 +994,8 @@ function handle(action,trigger=null){
  case 'gratis':reset();S.tab='all';S.access=val==='id'?'freeid':'free';render();topof('list');$('list').focus({preventScroll:true});return;
  case 'topic':reset();S.tab='custom';S.group=n;render();topof('list');$('list').focus({preventScroll:true});return;
  case 'close':closeBox();return;
- case 'unselect':window.getSelection?.().removeAllRanges();$('pop').querySelector('.selcard')?.remove();return;
+ case 'unselect':window.getSelection?.().removeAllRanges();dropCard();return;
+ case 'say':say(val);return;
  case 'world':S.world=val;S.group=-1;S.spot=0;S.limit=12;S.filter='any';S.sort='main';tabs();render(false);break;
  case 'group':changeGroup(n===S.group?-1:n);if(innerWidth<800&&S.group!==-1)topof('list');break;
  case 'clearq':S.q='';S.limit=12;S.spot=0;intro();overview();list();$('query').focus({preventScroll:true});return;
@@ -1039,10 +1044,45 @@ function paired(src,dst,from,to){
  if(!even)return src.slice(from,to).trim()?dst:'';
  return a.map(([x,y],i)=>src.slice(Math.max(x,from),Math.min(y,to)).trim()&&to>x&&from<y?dst.slice(...b[i]).trim():'').filter(Boolean).join(' ')
 }
+// Pengucapan memakai suara Inggris bawaan perangkat. Google Terjemahan hanya cadangan bila fitur suara tidak ada.
+const canSpeak=()=>Boolean(window.speechSynthesis&&window.SpeechSynthesisUtterance);
+let spoken='',speakId=0,cardTouched=0;
+function wholeWords(t,from,to){
+ const w=/[\p{L}\p{N}’']/u;
+ while(from>0&&w.test(t[from-1])&&w.test(t[from]||''))from--;
+ while(to<t.length&&w.test(t[to])&&w.test(t[to-1]||''))to++;
+ return t.slice(from,to).trim()
+}
+function englishVoice(){
+ const all=speechSynthesis.getVoices().filter(v=>/^en([-_]|$)/i.test(v.lang)&&(v.localService||navigator.onLine!==false));
+ const score=v=>(/^en[-_]us/i.test(v.lang)?4:/^en[-_]gb/i.test(v.lang)?2:0)+(/natural|google|samantha|enhanced|premium/i.test(v.name)?1:0);
+ return all.sort((a,b)=>score(b)-score(a))[0]
+}
+function speakButtons(active=''){
+ const box=$('pop').querySelector('.saybar');if(!box)return;
+ box.innerHTML=canSpeak()?[['normal','Dengarkan'],['pelan','Pelan']].map(([k,t])=>btn('say:'+k,I(active===k?'stop':'sound',16)+(active===k?'Berhenti':t),'saybtn'+(active===k?' on':''),`aria-pressed="${active===k}"`)).join(''):
+  Link('https://translate.google.com/?sl=en&tl=id&op=translate&text='+encodeURIComponent(spoken.slice(0,1500)),'Dengarkan di Google Terjemahan','saybtn')
+}
+function hush(){speakId++;if(canSpeak())speechSynthesis.cancel();speakButtons()}
+function say(kind){
+ const again=$('pop').querySelector('.saybtn.on')?.dataset.do==='say:'+kind;
+ hush();if(again||!spoken||!canSpeak())return;
+ // Kalimat dikirim satu per satu karena sebagian browser memutus suara yang terlalu panjang.
+ const id=speakId,parts=spoken.split('\n').flatMap(t=>sentences(t).map(([a,b])=>t.slice(a,b).trim())).filter(Boolean),voice=englishVoice();
+ const done=()=>{if(id===speakId)speakButtons()};
+ speakButtons(kind);
+ parts.forEach((t,i)=>{
+   const u=new SpeechSynthesisUtterance(t);u.lang=voice?.lang.replace('_','-')||'en-US';if(voice)u.voice=voice;
+   u.rate=kind==='pelan'?.6:.95;u.onerror=done;if(i===parts.length-1)u.onend=done;
+   speechSynthesis.speak(u)
+ })
+}
+function dropCard(){const c=$('pop').querySelector('.selcard');if(c){hush();c.remove()}}
 function translateSelection(){
  const pop=$('pop'),old=pop.querySelector('.selcard'),sel=window.getSelection?.();
  if(old&&sel?.anchorNode&&old.contains(sel.anchorNode))return;
- const b=S.lang&&S.modal?.type==='book'?get(S.modal.id):null,out=[];
+ if(old&&(!sel||sel.isCollapsed)&&Date.now()-cardTouched<900)return;
+ const b=S.lang&&S.modal?.type==='book'?get(S.modal.id):null,out=[],heard=[];
  if(b?.essayEn&&b.essay&&sel?.rangeCount&&!sel.isCollapsed){
    const r=sel.getRangeAt(0);
    pop.querySelectorAll('.reading .chapter').forEach(sec=>{
@@ -1056,26 +1096,37 @@ function translateSelection(){
        if(!src.slice(from,to).trim())return;
        const dst=b.essay[i]?.[k];
        const t=!dst?'':k?paired(src,dst,from,to):dst.replace(/^[!~+]/,'');
-       if(t)out.push(t)
+       if(t){out.push(t);heard.push(wholeWords(src,from,to))}
      })
    });
    [['.detailbody>.scope',b.scope],['.detailbody>.reason p',b.why?.[0]]].forEach(([at,dst])=>{
      const node=pop.querySelector(at);if(!node||!dst||!r.intersectsNode(node))return;
      const src=node.textContent,inside=n=>node.contains(n)&&n.nodeType===3;
-     const t=paired(src,dst,inside(r.startContainer)?r.startOffset:0,inside(r.endContainer)?r.endOffset:node.contains(r.endContainer)&&!r.endOffset?0:src.length);
-     if(t)out.push(t)
+     const from=inside(r.startContainer)?r.startOffset:0,to=inside(r.endContainer)?r.endOffset:node.contains(r.endContainer)&&!r.endOffset?0:src.length;
+     const t=paired(src,dst,from,to);
+     if(t){out.push(t);heard.push(wholeWords(src,from,to))}
    })
  }
- if(!out.length){old?.remove();return}
+ if(!out.length){dropCard();return}
+ const words=heard.join('\n');
+ if(old&&words===spoken)return;
+ if(old)hush();
+ spoken=words;
  const card=old||document.createElement('div');
  card.className='selcard';card.setAttribute('role','status');card.setAttribute('lang','id');
- card.innerHTML='<div class="seltop"><b>'+I('trans',16)+' Terjemahan Indonesia</b>'+iconBtn('unselect','x','Tutup terjemahan','miniinfo')+'</div>'+out.map(t=>'<p>'+E(t)+'</p>').join('');
+ card.innerHTML='<div class="seltop"><b>'+I('trans',16)+' Terjemahan Indonesia</b>'+iconBtn('unselect','x','Tutup terjemahan','miniinfo')+'</div>'+out.map(t=>'<p>'+E(t)+'</p>').join('')+'<div class="saybar"></div>';
  const box=sel.getRangeAt(0).getBoundingClientRect?.(),frame=pop.getBoundingClientRect();
  if(box&&(box.top+box.bottom)/2>frame.top+frame.height*.55)card.classList.add('ontop');
  if(!old)pop.appendChild(card);
+ speakButtons();
  card.scrollTop=0
 }
 let selTimer=0;
+// Menekan tombol di kartu tidak boleh menghilangkan blok teksnya.
+document.addEventListener('pointerdown',e=>{if(e.target.closest?.('.selcard'))cardTouched=Date.now()});
+document.addEventListener('mousedown',e=>{if(e.target.closest?.('.selcard button,.selcard a'))e.preventDefault()});
+if(canSpeak())speechSynthesis.getVoices();
+window.addEventListener('pagehide',()=>{if(canSpeak())speechSynthesis.cancel()});
 document.addEventListener('selectionchange',()=>{clearTimeout(selTimer);selTimer=setTimeout(translateSelection,220)});
 document.addEventListener('click',e=>{
  const button=e.target.closest('button[data-do]');if(button&&!button.disabled)handle(button.dataset.do,button);
