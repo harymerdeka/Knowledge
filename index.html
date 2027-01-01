@@ -403,6 +403,12 @@ dialog.book{width:min(750px,calc(100vw - 30px));max-height:93vh;max-height:93dvh
 .reading p+p{margin-top:.7em}
 .reading .insight{padding:1em 1.25em 1.12em;border:1px solid #e1ebe1;background:#f1f6ef;border-radius:14px}
 .insight .over{display:block;font:650 10.5px/1.5 var(--sans);color:#306553;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:.55em}
+.selhint,.detailbody .selhint{display:flex;align-items:center;gap:7px;margin:0 0 12px;font-size:13px;color:var(--muted)}
+.selcard{position:absolute;left:14px;right:14px;bottom:14px;z-index:5;max-height:42%;overflow:auto;overscroll-behavior:contain;padding:12px 16px 14px;border-radius:14px;background:#103f40;color:#fffdf5;box-shadow:0 12px 40px #0921205c}
+.selcard.ontop{top:70px;bottom:auto}
+.seltop{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;color:#f7dca4}
+.seltop b{display:inline-flex;align-items:center;gap:7px}.seltop button{color:inherit;background:none;border:0;min-width:40px;min-height:40px}
+.selcard p{margin:4px 0 0;font:400 16.5px/1.6 var(--serif);color:inherit}.selcard p+p{margin-top:9px}
 .readingend{padding:19px 0;border-block:1px solid var(--line);margin:24px 0}
 .readlinks .editionbar{margin:11px 0}.refhead,.bookstats{margin-top:21px}
 .bookstats summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--muted)}
@@ -862,6 +868,7 @@ function detail(b){
  <div class="readintro"><strong>${b.scope?T('Gambaran isi','Book overview'):T('Ringkasan','Summary')}</strong> · ${E(L(b.tag))}${sections(b).some(x=>x[0][0]==='!')?'<span class="spoiltag">'+T('Memuat spoiler','Spoilers')+'</span>':''}</div>
  ${b.scope?`<p class="scope">${E(scopeText(b))}</p>`:''}
  ${enOnly?`<p lang="en">${E(L(b.s))}</p><p class="scope" lang="en">The in-depth summary below is in Indonesian.</p>`:''}
+ ${S.lang&&b.essay&&b.essayEn?'<p class="selhint" lang="id">'+I('trans',15)+' Blok kalimat untuk melihat terjemahan Indonesianya.</p>':''}
  <div class="reading" lang="${enOnly?'id':T('id','en')}" style="--reading-size:${18+S.font*2}px">${renderSections(b)}</div>
  ${b.why?`<div class="reason"><h3>${b.set==='must'?T('Kenapa dibaca?','Why read it?'):T('Pertanyaan praktis','A practical question')}</h3><p>${E(L(b.why))}</p></div>`:''}
  <nav class="readingend" aria-label="${T('Selesai membaca','End of summary')}">${btn('read:'+b.id,I('check',16)+(read?T('Selesai dibaca','Finished'):T('Tandai selesai','Mark finished')),'btn '+(read?'outline':'green'),'aria-pressed="'+read+'"')}${btn('up',T('Ke awal','Back to top')+' ↑','resetcat')}</nav>
@@ -983,6 +990,7 @@ function handle(action,trigger=null){
  case 'gratis':reset();S.tab='all';S.access=val==='id'?'freeid':'free';render();topof('list');$('list').focus({preventScroll:true});return;
  case 'topic':reset();S.tab='custom';S.group=n;render();topof('list');$('list').focus({preventScroll:true});return;
  case 'close':closeBox();return;
+ case 'unselect':window.getSelection?.().removeAllRanges();$('pop').querySelector('.selcard')?.remove();return;
  case 'world':S.world=val;S.group=-1;S.spot=0;S.limit=12;S.filter='any';S.sort='main';tabs();render(false);break;
  case 'group':changeGroup(n===S.group?-1:n);if(innerWidth<800&&S.group!==-1)topof('list');break;
  case 'clearq':S.q='';S.limit=12;S.spot=0;intro();overview();list();$('query').focus({preventScroll:true});return;
@@ -1015,6 +1023,60 @@ function handle(action,trigger=null){
  }
  if(trigger&&!trigger.isConnected)focusOn(trigger)
 }
+// Terjemahan kalimat yang diblok. Pasangan bahasa sudah ada di data, jadi tidak perlu internet.
+function sentences(t){
+ const cuts=[],re=/[.!?…][”’"')\]]*\s+(?=[“‘"'(\[]?[A-Z0-9À-Þ])/g;let m,from=0;
+ while((m=re.exec(t))){
+   if(t[m.index]==='.'&&/(?:^|[\s(“‘"'])(?:Mr|Mrs|Ms|Dr|St|Prof|Jr|Sr|No|vs|dr|hlm|[A-Z])$/.test(t.slice(from,m.index)))continue;
+   cuts.push([from,m.index+m[0].length]);from=m.index+m[0].length
+ }
+ if(from<t.length)cuts.push([from,t.length]);
+ return cuts
+}
+function paired(src,dst,from,to){
+ const a=sentences(src),b=sentences(dst);
+ const even=a.length===b.length&&a.every(([x,y],i)=>{const r=(b[i][1]-b[i][0])/(y-x);return r>.4&&r<2.5});
+ if(!even)return src.slice(from,to).trim()?dst:'';
+ return a.map(([x,y],i)=>src.slice(Math.max(x,from),Math.min(y,to)).trim()&&to>x&&from<y?dst.slice(...b[i]).trim():'').filter(Boolean).join(' ')
+}
+function translateSelection(){
+ const pop=$('pop'),old=pop.querySelector('.selcard'),sel=window.getSelection?.();
+ if(old&&sel?.anchorNode&&old.contains(sel.anchorNode))return;
+ const b=S.lang&&S.modal?.type==='book'?get(S.modal.id):null,out=[];
+ if(b?.essayEn&&b.essay&&sel?.rangeCount&&!sel.isCollapsed){
+   const r=sel.getRangeAt(0);
+   pop.querySelectorAll('.reading .chapter').forEach(sec=>{
+     if(!r.intersectsNode(sec))return;
+     const i=Number(sec.id.split('-').pop()),ps=[...sec.querySelectorAll('p')];
+     [sec.querySelector('h4'),...ps].forEach((node,k)=>{
+       if(!node||!r.intersectsNode(node))return;
+       const src=node.textContent;
+       const from=node.contains(r.startContainer)&&r.startContainer.nodeType===3?r.startOffset:0;
+       const to=node.contains(r.endContainer)?(r.endContainer.nodeType===3?r.endOffset:r.endOffset?src.length:0):src.length;
+       if(!src.slice(from,to).trim())return;
+       const dst=b.essay[i]?.[k];
+       const t=!dst?'':k?paired(src,dst,from,to):dst.replace(/^[!~+]/,'');
+       if(t)out.push(t)
+     })
+   });
+   [['.detailbody>.scope',b.scope],['.detailbody>.reason p',b.why?.[0]]].forEach(([at,dst])=>{
+     const node=pop.querySelector(at);if(!node||!dst||!r.intersectsNode(node))return;
+     const src=node.textContent,inside=n=>node.contains(n)&&n.nodeType===3;
+     const t=paired(src,dst,inside(r.startContainer)?r.startOffset:0,inside(r.endContainer)?r.endOffset:node.contains(r.endContainer)&&!r.endOffset?0:src.length);
+     if(t)out.push(t)
+   })
+ }
+ if(!out.length){old?.remove();return}
+ const card=old||document.createElement('div');
+ card.className='selcard';card.setAttribute('role','status');card.setAttribute('lang','id');
+ card.innerHTML='<div class="seltop"><b>'+I('trans',16)+' Terjemahan Indonesia</b>'+iconBtn('unselect','x','Tutup terjemahan','miniinfo')+'</div>'+out.map(t=>'<p>'+E(t)+'</p>').join('');
+ const box=sel.getRangeAt(0).getBoundingClientRect?.(),frame=pop.getBoundingClientRect();
+ if(box&&(box.top+box.bottom)/2>frame.top+frame.height*.55)card.classList.add('ontop');
+ if(!old)pop.appendChild(card);
+ card.scrollTop=0
+}
+let selTimer=0;
+document.addEventListener('selectionchange',()=>{clearTimeout(selTimer);selTimer=setTimeout(translateSelection,220)});
 document.addEventListener('click',e=>{
  const button=e.target.closest('button[data-do]');if(button&&!button.disabled)handle(button.dataset.do,button);
  else if(e.target===$('pop')){let r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeBox()}
